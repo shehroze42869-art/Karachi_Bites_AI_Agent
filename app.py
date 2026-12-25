@@ -3,16 +3,20 @@ import streamlit as st
 import json
 import csv
 from pathlib import Path
-from datetime import date, time
+from datetime import date
+
 from agent import ask_restaurant_agent
+
 from database import (
     calculate_order,
     save_order,
     save_reservation,
     save_complaint,
+    save_feedback,
     ORDERS_FILE,
     RESERVATIONS_FILE,
-    COMPLAINTS_FILE
+    COMPLAINTS_FILE,
+    FEEDBACK_FILE
 )
 
 # ==========================================
@@ -34,20 +38,24 @@ menu = restaurant_data["menu"]
 payment_methods = restaurant_data["policies"]["payment"]
 
 # ==========================================
-# COLOURFUL DESIGN
+# COLOURFUL BRANDING AND DESIGN
 # ==========================================
 
 st.markdown("""
 <style>
+
+@import url('https://fonts.googleapis.com/css2?family=Playfair+Display:wght@700;800&family=Poppins:wght@400;500;600;700;800&display=swap');
+
 .stApp {
     background: linear-gradient(135deg,#FFF7E6,#E0F7FA,#FCE4EC);
     color: #17324D;
-    color-scheme: light;
+    font-family: 'Poppins', sans-serif;
 }
 
 h1,h2,h3,h4 {
     color: #075E54 !important;
-    font-weight: 850 !important;
+    font-family: 'Poppins', sans-serif !important;
+    font-weight: 800 !important;
 }
 
 p,label,li {
@@ -72,14 +80,17 @@ input,textarea {
 
 .stButton button,
 .stFormSubmitButton button {
-    background: linear-gradient(90deg,#059669,#10B981) !important;
+    background: linear-gradient(90deg,#E11D48,#F97316,#FBBF24) !important;
     color: white !important;
     border-radius: 12px !important;
     font-weight: bold !important;
+    border: none !important;
+    padding: 10px !important;
 }
 
-.stButton button:hover {
-    background: #F97316 !important;
+.stButton button:hover,
+.stFormSubmitButton button:hover {
+    transform: scale(1.02);
 }
 
 [data-testid="stMetric"] {
@@ -106,45 +117,116 @@ input,textarea {
     padding: 15px;
     margin-bottom: 10px;
 }
+
+.brand-header {
+    background: linear-gradient(110deg,#082F49,#064E3B,#9A3412);
+    padding: 30px;
+    border-radius: 22px;
+    text-align: center;
+    border: 3px solid #FBBF24;
+    box-shadow: 0 8px 25px rgba(0,0,0,0.15);
+}
+
+.brand-title {
+    font-family: 'Playfair Display', serif !important;
+    font-size: 48px;
+    font-weight: 800;
+    color: #FFD166 !important;
+    margin: 0;
+    letter-spacing: 1px;
+}
+
+.brand-subtitle {
+    color: white !important;
+    font-size: 19px;
+    font-weight: 600;
+}
+
+.brand-monogram {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 95px;
+    height: 95px;
+    border-radius: 25px;
+    background: linear-gradient(135deg,#EF4444,#F97316,#FACC15);
+    border: 4px solid #FFFFFF;
+    box-shadow: 0 5px 18px rgba(0,0,0,0.3);
+    font-family: 'Playfair Display',serif;
+    font-size: 43px;
+    font-weight: 900;
+    color: white;
+    text-shadow: 2px 3px 4px #713F12;
+    margin: auto;
+}
+
+.brand-tagline {
+    color: #FEF3C7 !important;
+    font-size: 14px;
+    font-weight: 500;
+    letter-spacing: 2px;
+}
+
+.feedback-card {
+    background: linear-gradient(135deg,#FFF7ED,#FFEDD5);
+    border: 2px solid #F97316;
+    border-radius: 18px;
+    padding: 20px;
+}
+
 </style>
 """, unsafe_allow_html=True)
 
 
 # ==========================================
-# HEADER
+# BRAND HEADER AND KB MONOGRAM
 # ==========================================
 
-st.markdown("""
-<div style="
-background:linear-gradient(100deg,#047857,#10B981,#F97316);
-padding:30px;border-radius:20px;text-align:center;">
+logo_col, title_col, logo_col2 = st.columns([1,4,1])
 
-<h1 style="color:white!important;font-size:42px;">
-🍔 KARACHI BITES
-</h1>
+with logo_col:
+    st.markdown("""
+    <div class="brand-monogram">KB</div>
+    """, unsafe_allow_html=True)
 
-<h3 style="color:white!important;">
-Your AI Restaurant Assistant
-</h3>
+with title_col:
+    st.markdown("""
+    <div class="brand-header">
+        <h1 class="brand-title">Karachi Bites</h1>
+        <p class="brand-subtitle">
+            AI Restaurant Assistant
+        </p>
+        <p class="brand-tagline">
+            FRESH FOOD • FRIENDLY SERVICE • EASY ORDERING
+        </p>
+    </div>
+    """, unsafe_allow_html=True)
 
-<p style="color:white!important;">
-Fresh Food • Friendly Service • Easy Ordering
-</p>
-</div>
-""", unsafe_allow_html=True)
+with logo_col2:
+    st.markdown("""
+    <div class="brand-monogram">KB</div>
+    """, unsafe_allow_html=True)
 
 st.write("")
 
 
 # ==========================================
-# FIVE MAIN TABS
+# SIX MAIN TABS
 # ==========================================
 
-chat_tab, order_tab, reservation_tab, complaint_tab, admin_tab = st.tabs([
+(
+    chat_tab,
+    order_tab,
+    reservation_tab,
+    complaint_tab,
+    feedback_tab,
+    admin_tab
+) = st.tabs([
     "💬 AI Chat",
     "🍔 Order Food",
     "🍽️ Reservations",
     "📢 Complaints",
+    "⭐ Customer Feedback",
     "🔐 Admin Dashboard"
 ])
 
@@ -157,7 +239,9 @@ with chat_tab:
 
     st.subheader("💬 Chat with Karachi Bites AI")
 
-    st.write("Ask about our menu, prices, opening hours and delivery.")
+    st.write(
+        "Ask about our menu, prices, opening hours and delivery."
+    )
 
     if "messages" not in st.session_state:
         st.session_state.messages = []
@@ -469,9 +553,7 @@ with complaint_tab:
             ]
         )
 
-        order_id = st.text_input(
-            "Order ID (Optional)"
-        )
+        order_id = st.text_input("Order ID (Optional)")
 
         description = st.text_area(
             "Describe Your Complaint"
@@ -516,7 +598,127 @@ with complaint_tab:
 
 
 # ==========================================
-# TAB 5: ADMIN DASHBOARD
+# TAB 5: CUSTOMER FEEDBACK
+# ==========================================
+
+with feedback_tab:
+
+    st.subheader("⭐ Customer Feedback")
+
+    st.markdown("""
+    <div class="feedback-card">
+        <h2 style="color:#9A3412!important;">
+            We Value Your Feedback!
+        </h2>
+        <p>
+            Your opinion helps Karachi Bites improve
+            its food and customer service.
+        </p>
+    </div>
+    """, unsafe_allow_html=True)
+
+    st.write("")
+
+    with st.form("customer_feedback_form"):
+
+        feedback_name = st.text_input(
+            "Your Name",
+            key="feedback_name"
+        )
+
+        feedback_order_id = st.text_input(
+            "Order ID (Optional)",
+            key="feedback_order_id"
+        )
+
+        st.markdown("### ⭐ Rate Your Experience")
+
+        rating = st.select_slider(
+            "Overall Rating",
+            options=[1, 2, 3, 4, 5],
+            value=5,
+            format_func=lambda x: "⭐" * x
+        )
+
+        st.caption("1 = Poor | 5 = Excellent")
+
+        food_quality = st.selectbox(
+            "Food Quality",
+            [
+                "Excellent",
+                "Very Good",
+                "Good",
+                "Average",
+                "Poor"
+            ]
+        )
+
+        service_rating = st.selectbox(
+            "Service Experience",
+            [
+                "Excellent",
+                "Very Good",
+                "Good",
+                "Average",
+                "Poor"
+            ]
+        )
+
+        comments = st.text_area(
+            "Your Comments",
+            placeholder="Tell us about your experience..."
+        )
+
+        submit_feedback = st.form_submit_button(
+            "⭐ Submit Feedback",
+            use_container_width=True
+        )
+
+    if submit_feedback:
+
+        if not feedback_name.strip():
+            st.error("Please enter your name.")
+
+        elif not comments.strip():
+            st.error("Please write your feedback.")
+
+        else:
+            try:
+                feedback_id = save_feedback(
+                    customer_name=feedback_name,
+                    order_id=feedback_order_id,
+                    rating=rating,
+                    food_quality=food_quality,
+                    service_rating=service_rating,
+                    comments=comments
+                )
+
+                st.success(
+                    "Thank you! Your feedback was submitted successfully."
+                )
+
+                st.markdown(f"""
+                <div style="
+                background:linear-gradient(120deg,#059669,#10B981);
+                padding:22px;border-radius:16px;text-align:center;">
+                    <h2 style="color:white!important;">
+                        THANK YOU!
+                    </h2>
+                    <h3 style="color:white!important;">
+                        {'⭐' * rating}
+                    </h3>
+                    <p style="color:white!important;">
+                        Feedback ID: {feedback_id}
+                    </p>
+                </div>
+                """, unsafe_allow_html=True)
+
+            except Exception as e:
+                st.error(f"Feedback submission failed: {e}")
+
+
+# ==========================================
+# TAB 6: ADMIN DASHBOARD
 # ==========================================
 
 with admin_tab:
@@ -550,7 +752,7 @@ with admin_tab:
             except Exception:
                 st.error(
                     "Admin password not configured. "
-                    "Please configure .streamlit/secrets.toml."
+                    "Please configure Streamlit Secrets."
                 )
 
     else:
@@ -561,7 +763,7 @@ with admin_tab:
             st.session_state.admin_logged_in = False
             st.rerun()
 
-        def read_csv(file_path):
+        def read_admin_csv(file_path):
 
             if not Path(file_path).exists():
                 return []
@@ -574,9 +776,10 @@ with admin_tab:
             ) as f:
                 return list(csv.DictReader(f))
 
-        orders = read_csv(ORDERS_FILE)
-        reservations = read_csv(RESERVATIONS_FILE)
-        complaints = read_csv(COMPLAINTS_FILE)
+        orders = read_admin_csv(ORDERS_FILE)
+        reservations = read_admin_csv(RESERVATIONS_FILE)
+        complaints = read_admin_csv(COMPLAINTS_FILE)
+        feedback_records = read_admin_csv(FEEDBACK_FILE)
 
         revenue = sum(
             float(order.get("total", 0) or 0)
@@ -588,6 +791,19 @@ with admin_tab:
             if complaint.get("status", "").lower() == "pending"
         )
 
+        ratings = [
+            float(record["rating"])
+            for record in feedback_records
+            if record.get("rating")
+        ]
+
+        average_rating = (
+            sum(ratings) / len(ratings)
+            if ratings else 0
+        )
+
+        # Restaurant statistics
+
         st.markdown("---")
         st.subheader("📊 Restaurant Statistics")
 
@@ -596,21 +812,42 @@ with admin_tab:
         with col1:
             st.metric("Total Orders", len(orders))
             st.metric("Total Reservations", len(reservations))
+            st.metric("Total Complaints", len(complaints))
 
         with col2:
             st.metric("Total Revenue", f"PKR {revenue:,.2f}")
             st.metric("Pending Complaints", pending_complaints)
-
-        st.metric("Total Complaints", len(complaints))
+            st.metric("Total Feedback", len(feedback_records))
 
         st.markdown("---")
 
+        st.subheader("⭐ Customer Satisfaction")
+
+        rating_col1, rating_col2 = st.columns(2)
+
+        with rating_col1:
+            st.metric(
+                "Average Customer Rating",
+                f"{average_rating:.2f} / 5"
+            )
+
+        with rating_col2:
+            st.metric(
+                "Total Ratings",
+                len(ratings)
+            )
+
+        # All orders
+
+        st.markdown("---")
         st.subheader("🍔 All Orders")
 
         if orders:
             st.dataframe(orders, use_container_width=True)
         else:
             st.info("No orders recorded yet.")
+
+        # Reservations
 
         st.subheader("🍽️ All Reservations")
 
@@ -619,6 +856,8 @@ with admin_tab:
         else:
             st.info("No reservations recorded yet.")
 
+        # Complaints
+
         st.subheader("📢 All Customer Complaints")
 
         if complaints:
@@ -626,9 +865,40 @@ with admin_tab:
         else:
             st.info("No complaints recorded yet.")
 
+        # Feedback
+
+        st.markdown("---")
+        st.subheader("⭐ All Customer Feedback")
+
+        if feedback_records:
+            st.dataframe(
+                feedback_records,
+                use_container_width=True
+            )
+        else:
+            st.info("No customer feedback recorded yet.")
+
         st.caption(
-            "Statistics are calculated from the actual CSV records."
+            "Statistics are calculated from actual CSV records."
         )
 
+
+# ==========================================
+# FOOTER
+# ==========================================
+
 st.markdown("---")
-st.caption("© Karachi Bites | AI-Powered Restaurant Assistant")
+
+st.markdown("""
+<div style="text-align:center;padding:15px;">
+    <h3 style="color:#D97706!important;">
+        KB • Karachi Bites
+    </h3>
+    <p>
+        Taste the Difference! 🍔
+    </p>
+    <p>
+        © Karachi Bites | AI-Powered Restaurant Assistant
+    </p>
+</div>
+""", unsafe_allow_html=True)
